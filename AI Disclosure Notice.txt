@@ -1,0 +1,6 @@
+### AI Usage Disclosure
+1. Platinum Gym Leader Battle Transition
+* Tool(s) used: Google Gemini
+* How it was used: Used to generate code to support the trainer name for the battle transition, and for some help with the VS image placement in the battle transition.
+
+* Verification: I reviewed all generated output and verified functionality of these changes. I take full responsibility for this contribution and attest to this whole disclosure. 

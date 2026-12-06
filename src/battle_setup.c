@@ -915,6 +915,15 @@ enum BattleTransition GetWildBattleTransition(void)
     }
 }
 
+static bool8 IsImportantTrainerClass_PT(void)
+{
+    u16 trainerClass = GetTrainerClassFromId(TRAINER_BATTLE_PARAM.opponentA);
+    if (trainerClass == TRAINER_CLASS_PT_LEADER || TRAINER_CLASS_PT_ELITE_FOUR)
+        return TRUE;
+    return FALSE;
+
+}
+
 enum BattleTransition GetTrainerBattleTransition(void)
 {
     u8 minPartyCount = 1;
@@ -924,7 +933,13 @@ enum BattleTransition GetTrainerBattleTransition(void)
     u32 trainerId = SanitizeTrainerId(TRAINER_BATTLE_PARAM.opponentA);
     enum TrainerClassID trainerClass = GetTrainerClassFromId(TRAINER_BATTLE_PARAM.opponentA);
 
-    if (DoesTrainerHaveMugshot(trainerId))
+    if (trainerClass == TRAINER_CLASS_PT_LEADER)
+        return B_TRANSITION_MUGSHOT_PT_GYM_LEADER;
+
+    if (trainerClass == TRAINER_CLASS_PT_ELITE_FOUR)
+        return B_TRANSITION_MUGSHOT_PT_ELITE_FOUR;
+
+    if (DoesTrainerHaveMugshot(trainerId) && !(IsImportantTrainerClass_PT()))
         return B_TRANSITION_MUGSHOT;
 
     if (trainerClass == TRAINER_CLASS_TEAM_MAGMA
@@ -1884,7 +1899,7 @@ void PlayTrainerEncounterMusic(void)
     default:
         music = MUS_ENCOUNTER_SUSPICIOUS;
     }
-    if (GetTrainerClassFromId(TRAINER_BATTLE_PARAM.opponentA) != TRAINER_CLASS_PT_LEADER)
+    //if (GetTrainerClassFromId(TRAINER_BATTLE_PARAM.opponentA) != TRAINER_CLASS_PT_LEADER)
         PlayNewMapMusic(music);
 
 }

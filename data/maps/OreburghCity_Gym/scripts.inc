@@ -2,7 +2,13 @@ OreburghCity_Gym_MapScripts::
 	.byte 0
 
 OreburghCity_Gym_EventScript_Roark::
-	trainerbattle_single TRAINER_PT_ROARK, OreburghCity_Gym_Text_RoarkIntro, OreburghCity_Gym_Text_RoarkDefeated, OreburghCity_Gym_EventScript_RoarkDefeated, NO_MUSIC
+	goto_if_set FLAG_DEFEATED_OREBURGH_GYM, OreburghCity_Gym_EventScript_Roark_PostBattle
+	msgbox OreburghCity_Gym_Text_RoarkIntro, MSGBOX_AUTOCLOSE
+	trainerbattle_no_intro TRAINER_PT_ROARK, OreburghCity_Gym_Text_RoarkDefeated
+	goto OreburghCity_Gym_EventScript_RoarkDefeated
+	end
+
+OreburghCity_Gym_EventScript_Roark_PostBattle::
 	msgbox OreburghCity_Gym_Text_RoarkPostBattle, MSGBOX_DEFAULT
 	release
 	end

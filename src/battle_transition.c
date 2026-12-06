@@ -26,6 +26,10 @@
 #include "constants/songs.h"
 #include "constants/trainers.h"
 #include "constants/rgb.h"
+#include "text.h"
+#include "window.h"
+#include "string_util.h"
+#include "international_string_util.h"
 
 #define PALTAG_UNUSED_MUGSHOT 0x100A
 
@@ -111,6 +115,8 @@ static void Task_WhiteBarsFade(u8);
 static void Task_GridSquares(u8);
 static void Task_AngledWipes(u8);
 static void Task_Mugshot(u8);
+static void Task_Mugshot_PT_GymLeader(u8);
+static void Task_Mugshot_PT_EliteFour(u8);
 static void Task_Aqua(u8);
 static void Task_Magma(u8);
 static void Task_Regice(u8);
@@ -257,12 +263,22 @@ static bool8 Mugshot_GradualWhiteFade(struct Task *);
 static bool8 Mugshot_InitFadeWhiteToBlack(struct Task *);
 static bool8 Mugshot_FadeToBlack(struct Task *);
 static bool8 Mugshot_End(struct Task *);
+static bool8 Mugshot_Init_PT_GymLeader(struct Task *);
+static bool8 Mugshot_SetGfx_PT_GymLeader(struct Task *);
+static bool8 Mugshot_ShowBanner_PT_GymLeader(struct Task *);
+static bool8 Mugshot_StartOpponentSlide_PT_GymLeader(struct Task *);
+static bool8 Mugshot_WaitStartPlayerSlide_PT_GymLeader(struct Task *);
+static bool8 Mugshot_WaitPlayerSlide_PT_GymLeader(struct Task *);
+static bool8 Mugshot_WaitVSLeader_Text_PT_GymLeader(struct Task *);
+static bool8 Mugshot_GradualWhiteFade_PT_GymLeader(struct Task *);
 static void Mugshots_CreateTrainerPics(struct Task *);
+static void Mugshots_CreateTrainerPics_PT_GymLeader(struct Task *);
 static void VBlankCB_Mugshots(void);
 static void VBlankCB_MugshotsFadeOut(void);
 static void HBlankCB_Mugshots(void);
 static void InitTransitionData(void);
 static void FadeScreenBlack(void);
+static void FadeScreenWhite(void);
 static void CreateIntroTask(s16, s16, s16, s16, s16);
 static void SetCircularMask(u16 *, s16, s16, s16);
 static void SetSinWave(s16 *, s16, s16, s16, s16, s16);
@@ -334,6 +350,8 @@ static const u32 sFrontierSquares_EmptyBg_Tileset[] = INCGFX_U32("graphics/battl
 static const u32 sFrontierSquares_Shrink1_Tileset[] = INCGFX_U32("graphics/battle_transitions/frontier_square_3.4bpp", ".smol");
 static const u32 sFrontierSquares_Shrink2_Tileset[] = INCGFX_U32("graphics/battle_transitions/frontier_square_4.4bpp", ".smol");
 static const u32 sFrontierSquares_Tilemap[] = INCBIN_U32("graphics/battle_transitions/frontier_squares.bin");
+static const u32 sPT_GymLeader_VS_Gfx[] = INCGFX_U32("graphics/battle_transitions/vs_pt_gym_leader.png", ".4bpp.smol");
+static const u32 sPT_GymLeader_VS_Gfx_Pal[] = INCGFX_U32("graphics/battle_transitions/vs_pt_gym_leader.png", ".gbapal");
 
 // All battle transitions use the same intro
 static const TaskFunc sTasks_Intro[B_TRANSITION_COUNT] =
@@ -383,6 +401,8 @@ static const TaskFunc sTasks_Main[B_TRANSITION_COUNT] =
     [B_TRANSITION_FRONTIER_CIRCLES_CROSS_IN_SEQ] = Task_FrontierCirclesCrossInSeq,
     [B_TRANSITION_FRONTIER_CIRCLES_ASYMMETRIC_SPIRAL_IN_SEQ] = Task_FrontierCirclesAsymmetricSpiralInSeq,
     [B_TRANSITION_FRONTIER_CIRCLES_SYMMETRIC_SPIRAL_IN_SEQ] = Task_FrontierCirclesSymmetricSpiralInSeq,
+    [B_TRANSITION_MUGSHOT_PT_GYM_LEADER] = Task_Mugshot_PT_GymLeader,
+    [B_TRANSITION_MUGSHOT_PT_ELITE_FOUR] = Task_Mugshot_PT_EliteFour,
 };
 
 static const TransitionStateFunc sTaskHandlers[] =
@@ -531,6 +551,38 @@ static const TransitionStateFunc sMugshot_Funcs[] =
     Mugshot_WaitStartPlayerSlide,
     Mugshot_WaitPlayerSlide,
     Mugshot_GradualWhiteFade,
+    Mugshot_InitFadeWhiteToBlack,
+    Mugshot_FadeToBlack,
+    Mugshot_End
+};
+
+
+/*
+The below code produces behavior closest to what we want so far.
+static const TransitionStateFunc sMugshot_PT_GymLeader_Funcs[] =
+{
+    Mugshot_Init_PT_GymLeader,
+    Mugshot_SetGfx_PT_GymLeader,
+    Mugshot_ShowBanner_PT_GymLeader,
+    Mugshot_StartOpponentSlide_PT_GymLeader,
+    //Mugshot_WaitStartPlayerSlide_PT_GymLeader,
+    //Mugshot_WaitPlayerSlide_PT_GymLeader,
+    Mugshot_GradualWhiteFade_PT_GymLeader,
+    Mugshot_InitFadeWhiteToBlack,
+    Mugshot_FadeToBlack,
+    Mugshot_End
+};
+*/
+
+static const TransitionStateFunc sMugshot_PT_GymLeader_Funcs[] =
+{
+    Mugshot_Init_PT_GymLeader,
+    Mugshot_SetGfx_PT_GymLeader,
+    Mugshot_ShowBanner_PT_GymLeader,
+    Mugshot_StartOpponentSlide_PT_GymLeader,
+    Mugshot_WaitStartPlayerSlide_PT_GymLeader,
+    //Mugshot_WaitPlayerSlide_PT_GymLeader,
+    Mugshot_GradualWhiteFade_PT_GymLeader,
     Mugshot_InitFadeWhiteToBlack,
     Mugshot_FadeToBlack,
     Mugshot_End
@@ -860,6 +912,98 @@ static const struct SpriteTemplate sSpriteTemplate_UnusedLass =
     .callback = SpriteCB_MugshotTrainerPic
 };
 
+static const struct OamData sOam_PT_GymLeader_VS =
+{
+    .y = 0,
+    .affineMode = ST_OAM_AFFINE_DOUBLE,
+    .objMode = ST_OAM_OBJ_NORMAL,
+    .mosaic = FALSE,
+    .bpp = ST_OAM_4BPP,
+    .shape = SPRITE_SHAPE(64x64),
+    .x = 0,
+    .matrixNum = 0,
+    .size = SPRITE_SIZE(64x64),
+    .tileNum = 0,
+    .priority = 0,
+    .paletteNum = 0,
+    .affineParam = 0,
+};
+
+static const struct CompressedSpriteSheet sSpriteSheet_PT_GymLeader_VS =
+{
+    .data = sPT_GymLeader_VS_Gfx,
+    .size = 0x800, // Uncompressed size of 64x64 4bpp
+    .tag = PALTAG_UNUSED_MUGSHOT,
+};
+
+static const union AnimCmd sSpriteAnim_PT_GymLeader_VS[] =
+{
+    ANIMCMD_FRAME(0, 1),
+    ANIMCMD_END
+};
+
+static const union AnimCmd *const sSpriteAnimTable_PT_GymLeader_VS[] =
+{
+    sSpriteAnim_PT_GymLeader_VS
+};
+
+static const union AffineAnimCmd sAffineAnim_PT_GymLeader_VS[] =
+{
+    AFFINEANIMCMD_FRAME(1024, 1024, 0, 0),
+    AFFINEANIMCMD_FRAME(-32, -32, 0, 24), //first two are scale, last one is frames
+    AFFINEANIMCMD_END,
+};
+
+static const union AffineAnimCmd *const sAffineAnimTable_PT_GymLeader_VS[] =
+{
+    sAffineAnim_PT_GymLeader_VS,
+};
+
+static const struct SpriteTemplate sSpriteTemplate_PT_GymLeader_VS =
+{
+    .tileTag = TAG_NONE,
+    .paletteTag = TAG_NONE,
+    .oam = &sOam_PT_GymLeader_VS,
+    .anims = sSpriteAnimTable_PT_GymLeader_VS,
+    .images = NULL,
+    .affineAnims = sAffineAnimTable_PT_GymLeader_VS,
+    .callback = SpriteCallbackDummy,
+};
+
+static void SpriteCB_DelayedVS(struct Sprite *sprite)
+{
+    // Wait 30 frames (0.5 seconds at 60 FPS)
+    if (sprite->data[0] < 60)
+    {
+        sprite->data[0]++;
+    }
+    else
+    {
+        sprite->invisible = FALSE;
+        sprite->affineAnimPaused = FALSE;
+        StartSpriteAffineAnim(sprite, 0);
+        sprite->callback = SpriteCallbackDummy;
+    }
+}
+
+static u8 CreateVS_PT_Sprite(void)
+{
+    u8 spriteId;
+    u16 tileStart = AllocSpriteTiles(TRAINER_PIC_SIZE / TILE_SIZE_4BPP);
+
+    DecompressDataWithHeaderVram(sPT_GymLeader_VS_Gfx, (void *)(OBJ_VRAM0 + tileStart * TILE_SIZE_4BPP));
+    LoadPalette(sPT_GymLeader_VS_Gfx_Pal, OBJ_PLTT_ID(4), PLTT_SIZE_4BPP);
+
+    spriteId = CreateSprite(&sSpriteTemplate_PT_GymLeader_VS, 60, 68, 30);
+    gSprites[spriteId].oam.priority = 0;
+    gSprites[spriteId].oam.tileNum = tileStart;
+    gSprites[spriteId].oam.paletteNum = 4;
+    gSprites[spriteId].invisible = TRUE;
+    gSprites[spriteId].affineAnimPaused = TRUE;
+    gSprites[spriteId].data[0] = 0;
+    return spriteId;
+}
+
 static const u16 sFieldEffectPal_Pokeball[] = INCGFX_U16("graphics/field_effects/palettes/pokeball.pal", ".gbapal");
 
 const struct SpritePalette gSpritePalette_Pokeball = {sFieldEffectPal_Pokeball, FLDEFF_PAL_TAG_POKEBALL_TRAIL};
@@ -870,6 +1014,9 @@ static const u16 sMugshotPal_Pink[]   = INCGFX_U16("graphics/battle_transitions/
 static const u16 sMugshotPal_Blue[]   = INCGFX_U16("graphics/battle_transitions/blue_bg.pal", ".gbapal");
 static const u16 sMugshotPal_Yellow[] = INCGFX_U16("graphics/battle_transitions/yellow_bg.pal", ".gbapal");
 static const u16 sMugshotPal_Brendan[] = INCGFX_U16("graphics/battle_transitions/brendan_bg.pal", ".gbapal");
+static const u16 sMugshotPal_Red[]   = INCGFX_U16("graphics/battle_transitions/dark_red_bg.pal", ".gbapal");
+static const u16 sMugshotPal_Black[] = INCGFX_U16("graphics/battle_transitions/black_bg.pal", ".gbapal");
+static const u16 sMugshotPal_Brown[] = INCGFX_U16("graphics/battle_transitions/brown_bg.pal", ".gbapal");
 static const u16 sMugshotPal_May[] = INCGFX_U16("graphics/battle_transitions/may_bg.pal", ".gbapal");
 
 static const u16 *const sOpponentMugshotsPals[MUGSHOT_COLOR_COUNT] =
@@ -878,7 +1025,10 @@ static const u16 *const sOpponentMugshotsPals[MUGSHOT_COLOR_COUNT] =
     [MUGSHOT_COLOR_GREEN]  = sMugshotPal_Green,
     [MUGSHOT_COLOR_PINK]   = sMugshotPal_Pink,
     [MUGSHOT_COLOR_BLUE]   = sMugshotPal_Blue,
-    [MUGSHOT_COLOR_YELLOW] = sMugshotPal_Yellow
+    [MUGSHOT_COLOR_YELLOW] = sMugshotPal_Yellow,
+    [MUGSHOT_COLOR_RED]   = sMugshotPal_Red,
+    [MUGSHOT_COLOR_BLACK] = sMugshotPal_Black,
+    [MUGSHOT_COLOR_BROWN] = sMugshotPal_Brown
 };
 
 static const u16 *const sPlayerMugshotsPals[GENDER_COUNT] =
@@ -887,11 +1037,81 @@ static const u16 *const sPlayerMugshotsPals[GENDER_COUNT] =
     [FEMALE] = sMugshotPal_May
 };
 
+static void SpriteCB_Delayed_PT_TrainerName(struct Sprite *sprite)
+{
+    if (sprite->data[0] < 45)
+    {
+        sprite->data[0]++;
+    }
+    else
+    {
+        sprite->invisible = FALSE;
+        sprite->affineAnimPaused = FALSE;
+        StartSpriteAffineAnim(sprite, 0);
+        sprite->callback = SpriteCallbackDummy;
+    }
+}
+
+static const struct OamData sOamData_PT_TrainerName =
+{
+    .affineMode = ST_OAM_AFFINE_OFF,
+    .objMode = ST_OAM_OBJ_NORMAL,
+    .bpp = ST_OAM_4BPP,
+    .shape = SPRITE_SHAPE(64x32),
+    .size = SPRITE_SIZE(64x32),
+    .priority = 0,
+};
+
+static const struct SpriteTemplate sSpriteTemplate_PT_TrainerName =
+{
+    .tileTag = TAG_NONE,
+    .paletteTag = TAG_NONE,
+    .oam = &sOamData_PT_TrainerName,
+    .anims = gDummySpriteAnimTable,
+    .images = NULL,
+    .affineAnims = gDummySpriteAffineAnimTable,
+    .callback = SpriteCB_Delayed_PT_TrainerName,
+};
+
+static u8 CreateGymLeaderNameSprite(s16 x, s16 y)
+{
+    u8 windowId, spriteId;
+    u16 tileStart;
+    struct WindowTemplate winTemplate = {
+        .bg = 0,
+        .tilemapLeft = 0,
+        .tilemapTop = 0,
+        .width = 8,
+        .height = 4,
+        .paletteNum = 15,
+        .baseBlock = 0,
+    };
+    static const u8 sNameTextColors[3] = {TEXT_COLOR_TRANSPARENT, TEXT_COLOR_WHITE, TEXT_COLOR_DARK_GRAY};
+
+    windowId = AddWindow(&winTemplate);
+    FillWindowPixelBuffer(windowId, PIXEL_FILL(0));
+    AddTextPrinterParameterized3(windowId, FONT_NORMAL, 0, 8, sNameTextColors, TEXT_SKIP_DRAW, GetTrainerNameFromId(TRAINER_BATTLE_PARAM.opponentA));
+
+    tileStart = 768;
+    CpuCopy32((void *)GetWindowAttribute(windowId, WINDOW_TILE_DATA), (void *)(OBJ_VRAM0 + tileStart * TILE_SIZE_4BPP), 32 * TILE_SIZE_4BPP);
+    RemoveWindow(windowId);
+
+    LoadPalette(gStandardMenuPalette, OBJ_PLTT_ID(5), PLTT_SIZE_4BPP);
+    spriteId = CreateSprite(&sSpriteTemplate_PT_TrainerName, x, y, 0);
+    gSprites[spriteId].oam.tileNum = tileStart;
+    gSprites[spriteId].oam.paletteNum = 5;
+    gSprites[spriteId].oam.priority = 0;
+    gSprites[spriteId].invisible = TRUE;
+    gSprites[spriteId].affineAnimPaused = TRUE;
+    return spriteId;
+}
+
 static const u16 sUnusedTrainerPalette[] = INCGFX_U16("graphics/battle_transitions/unused_trainer.pal", ".gbapal");
 static const struct SpritePalette sSpritePalette_UnusedTrainer = {sUnusedTrainerPalette, PALTAG_UNUSED_MUGSHOT};
 
 static const u16 sBigPokeball_Tilemap[] = INCBIN_U16("graphics/battle_transitions/big_pokeball_map.bin");
 static const u16 sMugshotsTilemap[] = INCBIN_U16("graphics/battle_transitions/elite_four_bg_map.bin");
+static const u16 sMugshots_PL_GymLeaderTilemap[] = INCBIN_U16("graphics/battle_transitions/platinum_gym_leader_bg_map.bin");
 
 static const TransitionStateFunc sFrontierLogoWiggle_Funcs[] =
 {
@@ -2236,6 +2456,7 @@ static void VBlankCB_Wave(void)
 #define tOpponentSpriteBId   data[12]
 #define tPlayerSpriteId     data[14]
 #define tPartnerSpriteId    data[13]
+#define tNameSpriteId    data[15]
 
 // Sprite data for trainer sprites in mugshots
 #define sState       data[0]
@@ -2546,6 +2767,297 @@ static bool8 Mugshot_End(struct Task *task)
     return FALSE;
 }
 
+static bool8 Mugshot_Init_PT_GymLeader(struct Task *task)
+{
+    u8 i;
+
+    InitTransitionData();
+    ScanlineEffect_Clear();
+    Mugshots_CreateTrainerPics_PT_GymLeader(task);
+
+    task->tSinIndex = 0;
+    task->tTopBannerX = 1;
+    task->tBottomBannerX = DISPLAY_WIDTH - 1;
+    sTransitionData->WININ = WININ_WIN0_ALL;
+    sTransitionData->WINOUT = WINOUT_WIN01_BG1 | WINOUT_WIN01_BG2 | WINOUT_WIN01_BG3 | WINOUT_WIN01_OBJ | WINOUT_WIN01_CLR;
+    sTransitionData->WIN0V = DISPLAY_HEIGHT;
+
+    for (i = 0; i < DISPLAY_HEIGHT; i++)
+        gScanlineEffectRegBuffers[1][i] = (DISPLAY_WIDTH << 8) | (DISPLAY_WIDTH + 1);
+
+    SetVBlankCallback(VBlankCB_Mugshots);
+
+    task->tState++;
+    return FALSE;
+}
+
+static bool8 Mugshot_SetGfx_PT_GymLeader(struct Task *task)
+{
+    s16 i, j;
+    u16 *tilemap, *tileset;
+    const u16 *mugshotsMap = sMugshots_PL_GymLeaderTilemap;
+    enum MugshotColor mugshotColor = GetTrainerMugshotColorFromId(TRAINER_BATTLE_PARAM.opponentA);
+
+    GetBg0TilesDst(&tilemap, &tileset);
+    CpuSet(sEliteFour_Tileset, tileset, 0xF0);
+
+    if (mugshotColor >= ARRAY_COUNT(sOpponentMugshotsPals))
+        mugshotColor = MUGSHOT_COLOR_PURPLE;
+
+    LoadPalette(sOpponentMugshotsPals[mugshotColor], BG_PLTT_ID(15), PLTT_SIZE_4BPP);
+    LoadPalette(sPlayerMugshotsPals[gSaveBlock2Ptr->playerGender], BG_PLTT_ID(15) + 10, PLTT_SIZEOF(6));
+
+    for (i = 0; i < 20; i++)
+    {
+        for (j = 0; j < 32; j++, mugshotsMap++)
+            SET_TILE(tilemap, i, j, *mugshotsMap);
+    }
+
+    EnableInterrupts(INTR_FLAG_HBLANK);
+
+    SetHBlankCallback(HBlankCB_Mugshots);
+    task->tState++;
+    return FALSE;
+}
+
+#define PT_GYM_LEADER_MUGSHOT_Y_COORDS 100
+
+static bool8 Mugshot_ShowBanner_PT_GymLeader(struct Task *task)
+{
+    u8 i, sinIndex;
+    u16 *toStore;
+    s16 x;
+
+    sTransitionData->VBlank_DMA = FALSE;
+
+    toStore = gScanlineEffectRegBuffers[0];
+    sinIndex = task->tSinIndex;
+    task->tSinIndex += 16;
+
+    // Update top banner
+    for (i = 0; i < PT_GYM_LEADER_MUGSHOT_Y_COORDS; i++, toStore++, sinIndex += 16)
+    {
+        x = task->tTopBannerX + Sin(sinIndex, 16);
+        if (x < 0)
+            x = 1;
+        if (x > DISPLAY_WIDTH)
+            x = DISPLAY_WIDTH;
+        *toStore = x;
+    }
+
+    // Update bottom banner
+    for (; i < DISPLAY_HEIGHT; i++, toStore++, sinIndex += 16)
+    {
+        x = task->tBottomBannerX - Sin(sinIndex, 16);
+        if (x < 0)
+            x = 0;
+        if (x > DISPLAY_WIDTH - 1)
+            x = DISPLAY_WIDTH - 1;
+        *toStore = (x << 8) | DISPLAY_WIDTH;
+    }
+
+    // Slide banners across screen
+    task->tTopBannerX += 8;
+    task->tBottomBannerX -= 8;
+
+    if (task->tTopBannerX > DISPLAY_WIDTH)
+        task->tTopBannerX = DISPLAY_WIDTH;
+    if (task->tBottomBannerX < 0)
+        task->tBottomBannerX = 0;
+
+    if (task->tTopBannerX == DISPLAY_WIDTH && task->tBottomBannerX == 0)
+        task->tState++;
+
+    sTransitionData->BG0HOFS_Lower -= 8;
+    sTransitionData->BG0HOFS_Upper += 8;
+    sTransitionData->VBlank_DMA++;
+    return FALSE;
+}
+
+static bool8 Mugshot_StartOpponentSlide_PT_GymLeader(struct Task *task)
+{
+    u8 i;
+    u16 *toStore;
+
+    sTransitionData->VBlank_DMA = FALSE;
+
+    for (i = 0, toStore = gScanlineEffectRegBuffers[0]; i < DISPLAY_HEIGHT; i++, toStore++)
+        *toStore = DISPLAY_WIDTH;
+
+    task->tState++;
+
+    // Clear old data
+    task->tSinIndex = 0;
+    task->tTopBannerX = 0;
+    task->tBottomBannerX = 0;
+
+    sTransitionData->BG0HOFS_Lower -= 8;
+    sTransitionData->BG0HOFS_Upper += 8;
+
+    SetTrainerPicSlideDirection(task->tOpponentSpriteAId, 0);
+    if (TRAINER_BATTLE_PARAM.opponentB != TRAINER_NONE && gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+    {
+            SetTrainerPicSlideDirection(task->tOpponentSpriteBId, 0);
+    }
+    SetTrainerPicSlideDirection(task->tPlayerSpriteId, 1);
+    if (gPartnerTrainerId != TRAINER_PARTNER(PARTNER_NONE) && gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
+    {
+        SetTrainerPicSlideDirection(task->tPartnerSpriteId, 1);
+    }
+
+    // Start opponent slide
+    IncrementTrainerPicState(task->tOpponentSpriteAId);
+
+    PlaySE(SE_MUGSHOT);
+
+    if (TRAINER_BATTLE_PARAM.opponentB != TRAINER_NONE && gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+    {
+        IncrementTrainerPicState(task->tOpponentSpriteBId);
+    }
+
+    sTransitionData->VBlank_DMA++;
+    return FALSE;
+}
+
+static bool8 Mugshot_WaitStartPlayerSlide_PT_GymLeader(struct Task *task)
+{
+    sTransitionData->BG0HOFS_Lower -= 8;
+    sTransitionData->BG0HOFS_Upper += 8;
+
+    // Start player's slide in once the opponent is finished
+
+    if (IsTrainerPicSlideDone(task->tOpponentSpriteAId))
+    {
+        task->tState++;
+        task->tNameSpriteId = CreateGymLeaderNameSprite(140, 82);
+        /*
+        if (gPartnerTrainerId != TRAINER_PARTNER(PARTNER_NONE) && gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
+        {
+            IncrementTrainerPicState(task->tPartnerSpriteId);
+        }
+        IncrementTrainerPicState(task->tPlayerSpriteId);
+        */
+    }
+
+    return FALSE;
+}
+
+static bool8 Mugshot_WaitPlayerSlide_PT_GymLeader(struct Task *task)
+{
+    sTransitionData->BG0HOFS_Lower -= 8;
+    sTransitionData->BG0HOFS_Upper += 8;
+
+    if (gPartnerTrainerId != TRAINER_PARTNER(PARTNER_NONE) && gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
+    {
+        if (IsTrainerPicSlideDone(task->tPartnerSpriteId))
+        {
+            sTransitionData->VBlank_DMA = FALSE;
+            SetVBlankCallback(NULL);
+            DmaStop(0);
+            memset(gScanlineEffectRegBuffers[0], 0, DISPLAY_HEIGHT * 2);
+            memset(gScanlineEffectRegBuffers[1], 0, DISPLAY_HEIGHT * 2);
+            SetGpuReg(REG_OFFSET_WIN0H, DISPLAY_WIDTH);
+            SetGpuReg(REG_OFFSET_BLDY, 0);
+            task->tState++;
+            task->tTimer = 0;
+            task->tFadeSpread = 0;
+            sTransitionData->BLDCNT = BLDCNT_TGT1_ALL | BLDCNT_EFFECT_LIGHTEN;
+            SetVBlankCallback(VBlankCB_MugshotsFadeOut);
+        }
+        else
+        {
+            return FALSE;
+        }
+    }
+    else
+    {
+        
+        if (IsTrainerPicSlideDone(task->tPlayerSpriteId))
+        {
+            sTransitionData->VBlank_DMA = FALSE;
+            SetVBlankCallback(NULL);
+            DmaStop(0);
+            memset(gScanlineEffectRegBuffers[0], 0, DISPLAY_HEIGHT * 2);
+            memset(gScanlineEffectRegBuffers[1], 0, DISPLAY_HEIGHT * 2);
+            SetGpuReg(REG_OFFSET_WIN0H, DISPLAY_WIDTH);
+            SetGpuReg(REG_OFFSET_BLDY, 0);
+            task->tState++;
+            task->tTimer = 0;
+            task->tFadeSpread = 0;
+            sTransitionData->BLDCNT = BLDCNT_TGT1_ALL | BLDCNT_EFFECT_LIGHTEN;
+            SetVBlankCallback(VBlankCB_MugshotsFadeOut);
+        }
+        else
+        {
+            return FALSE;
+        }
+        
+       return FALSE;
+    }
+    return FALSE;
+}
+
+static bool8 Mugshot_GradualWhiteFade_PT_GymLeader(struct Task *task)
+{
+    bool32 active;
+
+    sTransitionData->VBlank_DMA = FALSE;
+    active = TRUE;
+    sTransitionData->BG0HOFS_Lower -= 8;
+    sTransitionData->BG0HOFS_Upper += 8;
+
+    if (task->tFadeSpread < PT_GYM_LEADER_MUGSHOT_Y_COORDS)
+        task->tFadeSpread += 2;
+    if (task->tFadeSpread > PT_GYM_LEADER_MUGSHOT_Y_COORDS)
+        task->tFadeSpread = PT_GYM_LEADER_MUGSHOT_Y_COORDS;
+
+    if (++task->tTimer & 1)
+    {
+        s16 i;
+        for (i = 0, active = FALSE; i <= task->tFadeSpread; i++)
+        {
+            // Fade starts in middle of screen and
+            // spreads outwards in both directions.
+            s16 index1 = PT_GYM_LEADER_MUGSHOT_Y_COORDS - i;
+            s16 index2 = PT_GYM_LEADER_MUGSHOT_Y_COORDS + i;
+            if (gScanlineEffectRegBuffers[0][index1] <= 15)
+            {
+                active = TRUE;
+                gScanlineEffectRegBuffers[0][index1]++;
+            }
+            if (gScanlineEffectRegBuffers[0][index2] <= 15)
+            {
+                active = TRUE;
+                gScanlineEffectRegBuffers[0][index2]++;
+            }
+        }
+    }
+
+    if (task->tFadeSpread == PT_GYM_LEADER_MUGSHOT_Y_COORDS && !active)
+        task->tState++;
+
+    sTransitionData->VBlank_DMA++;
+    return FALSE;
+}
+
+static bool8 Mugshot_BlinkToWhite(struct Task *task)
+{
+    DmaStop(0);
+    FadeScreenWhite();
+    task->tState++;
+    return FALSE;
+}
+
+static void Task_Mugshot_PT_GymLeader(u8 taskId)
+{
+    while (sMugshot_PT_GymLeader_Funcs[gTasks[taskId].tState](&gTasks[taskId]));
+}
+
+static void Task_Mugshot_PT_EliteFour(u8 taskId)
+{
+    while (sMugshot_Funcs[gTasks[taskId].tState](&gTasks[taskId]));
+}
+
 static void VBlankCB_Mugshots(void)
 {
     DmaStop(0);
@@ -2654,6 +3166,88 @@ static void Mugshots_CreateTrainerPics(struct Task *task)
 
     CalcCenterToCornerVec(opponentSpriteA, SPRITE_SHAPE(64x32), SPRITE_SIZE(64x32), ST_OAM_AFFINE_DOUBLE);
     CalcCenterToCornerVec(playerSprite, SPRITE_SHAPE(64x32), SPRITE_SIZE(64x32), ST_OAM_AFFINE_DOUBLE);
+
+    opponentARotationScales = GetTrainerFrontPicMugshotRotation(trainerAPicId);
+
+    SetOamMatrixRotationScaling(opponentSpriteA->oam.matrixNum, opponentARotationScales, opponentARotationScales, 0);
+    SetOamMatrixRotationScaling(playerSprite->oam.matrixNum, -512, 512, 0);
+}
+
+static void Mugshots_CreateTrainerPics_PT_GymLeader(struct Task *task)
+{
+    struct Sprite *opponentSpriteA, *opponentSpriteB=0, *playerSprite=0, *partnerSprite=0;
+
+    enum TrainerPicID trainerAPicId = GetTrainerPicFromId(TRAINER_BATTLE_PARAM.opponentA);
+    enum TrainerPicID trainerBPicId = GetTrainerPicFromId(TRAINER_BATTLE_PARAM.opponentB);
+    enum TrainerPicID partnerPicId = GetTrainerPicFromId(gPartnerTrainerId);
+    struct Coords16 mugshotCoordsA = GetTrainerFrontPicMugshotCoords(trainerAPicId);
+    s16 opponentARotationScales = 0;
+    s16 opponentBRotationScales = 0;
+
+    gReservedSpritePaletteCount = 10;
+    if (TRAINER_BATTLE_PARAM.opponentB != TRAINER_NONE && gBattleTypeFlags & BATTLE_TYPE_TWO_OPPONENTS)
+    {
+        struct Coords16 mugshotCoordsB = GetTrainerFrontPicMugshotCoords(trainerBPicId);
+        task->tOpponentSpriteBId = CreateTrainerSprite(trainerBPicId,
+                                                    mugshotCoordsB.x - 240,
+                                                    mugshotCoordsB.y + 42,
+                                                    0, NULL);
+        opponentSpriteB = &gSprites[task->tOpponentSpriteBId];
+        opponentSpriteB->callback = SpriteCB_MugshotTrainerPicPartner;
+        opponentSpriteB->oam.affineMode = ST_OAM_AFFINE_DOUBLE;
+        opponentSpriteB->oam.matrixNum = AllocOamMatrix();
+        opponentSpriteB->oam.shape = SPRITE_SHAPE(64x32);
+        opponentSpriteB->oam.size = SPRITE_SIZE(64x32);
+        CalcCenterToCornerVec(opponentSpriteB, SPRITE_SHAPE(64x32), SPRITE_SIZE(64x32), ST_OAM_AFFINE_DOUBLE);
+        opponentBRotationScales = GetTrainerFrontPicMugshotRotation(trainerBPicId);
+        SetOamMatrixRotationScaling(opponentSpriteB->oam.matrixNum, opponentBRotationScales, opponentBRotationScales, 0);
+    }
+
+    task->tOpponentSpriteAId = CreateTrainerSprite(trainerAPicId,
+                                                  mugshotCoordsA.x - 32,
+                                                  mugshotCoordsA.y + 58,
+                                                  0, NULL);
+
+    gReservedSpritePaletteCount = 12;
+    if (gPartnerTrainerId != TRAINER_PARTNER(PARTNER_NONE) && gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
+    {
+        task->tPartnerSpriteId = CreateTrainerSprite(partnerPicId,
+                                                DISPLAY_WIDTH + 240,
+                                                106,
+                                                0, NULL);
+        partnerSprite = &gSprites[task->tPartnerSpriteId];
+        partnerSprite->callback = SpriteCB_MugshotTrainerPicPartner;
+        partnerSprite->oam.affineMode = ST_OAM_AFFINE_DOUBLE;
+        partnerSprite->oam.matrixNum = AllocOamMatrix();
+        partnerSprite->oam.shape = SPRITE_SHAPE(64x32);
+        partnerSprite->oam.size = SPRITE_SIZE(64x32);
+        CalcCenterToCornerVec(partnerSprite, SPRITE_SHAPE(64x32), SPRITE_SIZE(64x32), ST_OAM_AFFINE_DOUBLE);
+        SetOamMatrixRotationScaling(partnerSprite->oam.matrixNum, -512, 512, 0);
+    }
+
+    task->tPlayerSpriteId = CreateVS_PT_Sprite();
+                                                
+
+    opponentSpriteA = &gSprites[task->tOpponentSpriteAId];
+    playerSprite = &gSprites[task->tPlayerSpriteId];
+
+    opponentSpriteA->callback = SpriteCB_MugshotTrainerPic;
+    playerSprite->callback = SpriteCB_DelayedVS;
+
+    opponentSpriteA->oam.affineMode = ST_OAM_AFFINE_DOUBLE;
+    playerSprite->oam.affineMode = ST_OAM_AFFINE_DOUBLE;
+
+    opponentSpriteA->oam.matrixNum = AllocOamMatrix();
+    playerSprite->oam.matrixNum = AllocOamMatrix();
+
+    opponentSpriteA->oam.shape = SPRITE_SHAPE(64x32);
+    playerSprite->oam.shape = SPRITE_SHAPE(64x64);
+
+    opponentSpriteA->oam.size = SPRITE_SIZE(64x32);
+    playerSprite->oam.size = SPRITE_SIZE(64x64);
+
+    CalcCenterToCornerVec(opponentSpriteA, SPRITE_SHAPE(64x32), SPRITE_SIZE(64x32), ST_OAM_AFFINE_DOUBLE);
+    CalcCenterToCornerVec(playerSprite, SPRITE_SHAPE(64x64), SPRITE_SIZE(64x64), ST_OAM_AFFINE_DOUBLE);
 
     opponentARotationScales = GetTrainerFrontPicMugshotRotation(trainerAPicId);
 
@@ -2774,6 +3368,7 @@ static s16 IsTrainerPicSlideDone(s16 spriteId)
 #undef tOpponentSpriteBId
 #undef tPlayerSpriteId
 #undef tPartnerSpriteId
+#undef tNameSpriteId
 
 //--------------------
 // B_TRANSITION_SLICE
@@ -4143,6 +4738,11 @@ void GetBg0TilesDst(u16 **tilemap, u16 **tileset)
 static void FadeScreenBlack(void)
 {
     BlendPalettes(PALETTES_ALL, 16, RGB_BLACK);
+}
+
+static void FadeScreenWhite(void)
+{
+    BlendPalettes(PALETTES_ALL, 16, RGB_WHITE);
 }
 
 static void SetSinWave(s16 *array, s16 sinAdd, s16 index, s16 indexIncrementer, s16 amplitude, s16 arrSize)
