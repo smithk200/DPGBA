@@ -267,15 +267,18 @@ static bool8 Mugshot_Init_PT_GymLeader(struct Task *);
 static bool8 Mugshot_SetGfx_PT_GymLeader(struct Task *);
 static bool8 Mugshot_ShowBanner_PT_GymLeader(struct Task *);
 static bool8 Mugshot_StartOpponentSlide_PT_GymLeader(struct Task *);
-static bool8 Mugshot_WaitStartPlayerSlide_PT_GymLeader(struct Task *);
+static bool8 Mugshot_DrawTrainerName_PT_GymLeader(struct Task *);
 static bool8 Mugshot_WaitPlayerSlide_PT_GymLeader(struct Task *);
 static bool8 Mugshot_WaitVSLeader_Text_PT_GymLeader(struct Task *);
 static bool8 Mugshot_GradualWhiteFade_PT_GymLeader(struct Task *);
+static bool8 Mugshot_BlinkToWhite(struct Task *);
+static bool8 Mugshot_ReturnPalettesToNormal(struct Task *);
 static void Mugshots_CreateTrainerPics(struct Task *);
 static void Mugshots_CreateTrainerPics_PT_GymLeader(struct Task *);
 static void VBlankCB_Mugshots(void);
 static void VBlankCB_MugshotsFadeOut(void);
 static void HBlankCB_Mugshots(void);
+static void HBlankCB_Mugshots_PT_GymLeader(void);
 static void InitTransitionData(void);
 static void FadeScreenBlack(void);
 static void FadeScreenWhite(void);
@@ -565,7 +568,7 @@ static const TransitionStateFunc sMugshot_PT_GymLeader_Funcs[] =
     Mugshot_SetGfx_PT_GymLeader,
     Mugshot_ShowBanner_PT_GymLeader,
     Mugshot_StartOpponentSlide_PT_GymLeader,
-    //Mugshot_WaitStartPlayerSlide_PT_GymLeader,
+    //Mugshot_DrawTrainerName_PT_GymLeader,
     //Mugshot_WaitPlayerSlide_PT_GymLeader,
     Mugshot_GradualWhiteFade_PT_GymLeader,
     Mugshot_InitFadeWhiteToBlack,
@@ -576,11 +579,13 @@ static const TransitionStateFunc sMugshot_PT_GymLeader_Funcs[] =
 
 static const TransitionStateFunc sMugshot_PT_GymLeader_Funcs[] =
 {
+    Mugshot_BlinkToWhite,
+    Mugshot_ReturnPalettesToNormal,
     Mugshot_Init_PT_GymLeader,
     Mugshot_SetGfx_PT_GymLeader,
     Mugshot_ShowBanner_PT_GymLeader,
     Mugshot_StartOpponentSlide_PT_GymLeader,
-    Mugshot_WaitStartPlayerSlide_PT_GymLeader,
+    Mugshot_DrawTrainerName_PT_GymLeader,
     //Mugshot_WaitPlayerSlide_PT_GymLeader,
     Mugshot_GradualWhiteFade_PT_GymLeader,
     Mugshot_InitFadeWhiteToBlack,
@@ -1039,7 +1044,7 @@ static const u16 *const sPlayerMugshotsPals[GENDER_COUNT] =
 
 static void SpriteCB_Delayed_PT_TrainerName(struct Sprite *sprite)
 {
-    if (sprite->data[0] < 45)
+    if (sprite->data[0] < 2)
     {
         sprite->data[0]++;
     }
@@ -2815,7 +2820,7 @@ static bool8 Mugshot_SetGfx_PT_GymLeader(struct Task *task)
 
     EnableInterrupts(INTR_FLAG_HBLANK);
 
-    SetHBlankCallback(HBlankCB_Mugshots);
+    SetHBlankCallback(HBlankCB_Mugshots_PT_GymLeader);
     task->tState++;
     return FALSE;
 }
@@ -2884,7 +2889,6 @@ static bool8 Mugshot_StartOpponentSlide_PT_GymLeader(struct Task *task)
     for (i = 0, toStore = gScanlineEffectRegBuffers[0]; i < DISPLAY_HEIGHT; i++, toStore++)
         *toStore = DISPLAY_WIDTH;
 
-    task->tState++;
 
     // Clear old data
     task->tSinIndex = 0;
@@ -2916,10 +2920,12 @@ static bool8 Mugshot_StartOpponentSlide_PT_GymLeader(struct Task *task)
     }
 
     sTransitionData->VBlank_DMA++;
+    task->tTimer = 40;
+    task->tState++;
     return FALSE;
 }
 
-static bool8 Mugshot_WaitStartPlayerSlide_PT_GymLeader(struct Task *task)
+static bool8 Mugshot_DrawTrainerName_PT_GymLeader(struct Task *task)
 {
     sTransitionData->BG0HOFS_Lower -= 8;
     sTransitionData->BG0HOFS_Upper += 8;
@@ -2927,9 +2933,25 @@ static bool8 Mugshot_WaitStartPlayerSlide_PT_GymLeader(struct Task *task)
     // Start player's slide in once the opponent is finished
 
     if (IsTrainerPicSlideDone(task->tOpponentSpriteAId))
-    {
-        task->tState++;
-        task->tNameSpriteId = CreateGymLeaderNameSprite(140, 82);
+    {    
+        if (task->tTimer == 0)
+            {
+                DmaStop(0);
+                FadeScreenWhite();
+                task->tTimer = 4;
+                return FALSE;
+            }
+            else if (task->tTimer > 1)
+            {
+                task->tTimer--;
+                return FALSE;
+            }
+            task->tNameSpriteId = CreateGymLeaderNameSprite(140, 82);
+            BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_WHITE);
+            task->tState++;
+            SetVBlankCallback(VBlankCB_MugshotsFadeOut);
+            return FALSE;
+        
         /*
         if (gPartnerTrainerId != TRAINER_PARTNER(PARTNER_NONE) && gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
         {
@@ -3044,6 +3066,26 @@ static bool8 Mugshot_BlinkToWhite(struct Task *task)
 {
     DmaStop(0);
     FadeScreenWhite();
+    task->tTimer = 6;
+    task->tState++;
+    return FALSE;
+}
+
+static bool8 Mugshot_ReturnPalettesToNormal(struct Task *task)
+{
+    DmaStop(0);
+    if (task->tTimer == 0)
+    {
+        DmaStop(0);
+        BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_WHITE);
+        task->tTimer = 4;
+        return FALSE;
+    }
+    else if (task->tTimer > 1)
+    {
+        task->tTimer--;
+        return FALSE;
+    }
     task->tState++;
     return FALSE;
 }
@@ -3087,6 +3129,11 @@ static void HBlankCB_Mugshots(void)
         REG_BG0HOFS = sTransitionData->BG0HOFS_Lower;
     else
         REG_BG0HOFS = sTransitionData->BG0HOFS_Upper;
+}
+
+static void HBlankCB_Mugshots_PT_GymLeader(void)
+{
+    REG_BG0HOFS = sTransitionData->BG0HOFS_Upper;
 }
 
 static void Mugshots_CreateTrainerPics(struct Task *task)
@@ -4742,7 +4789,7 @@ static void FadeScreenBlack(void)
 
 static void FadeScreenWhite(void)
 {
-    BlendPalettes(PALETTES_ALL, 16, RGB_WHITE);
+    BlendPalettes(PALETTES_ALL, 0, RGB_WHITE);
 }
 
 static void SetSinWave(s16 *array, s16 sinAdd, s16 index, s16 indexIncrementer, s16 amplitude, s16 arrSize)
